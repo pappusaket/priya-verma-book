@@ -1776,6 +1776,78 @@
             }
         }
 
+    
+        /* =========================================================
+           WORLD-STANDARD BUTTERY SMOOTH BOOK-READER HIGHLIGHTS
+           Zero underline, zero font-weight jump, zero layout shift.
+           ========================================================= */
+        :root {
+            --sentence-bg: rgba(180, 120, 50, 0.11);
+            --word-bg: rgba(250, 204, 21, 0.55);
+            --word-text: #1c1917;
+            --para-hover: rgba(124, 63, 28, 0.032);
+            --para-hairline: rgba(124, 63, 28, 0.42);
+        }
+        [data-theme="dark"] {
+            --sentence-bg: rgba(217, 155, 102, 0.14);
+            --word-bg: rgba(250, 204, 21, 0.38);
+            --word-text: #fef9c3;
+            --para-hover: rgba(217, 155, 102, 0.045);
+            --para-hairline: rgba(217, 155, 102, 0.55);
+        }
+        html {
+            scroll-behavior: auto;
+        }
+        .tts-para {
+            border-left: 2px solid transparent !important;
+            border-radius: 4px !important;
+            transition: background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+                        border-left-color 280ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+            will-change: background-color;
+        }
+        .tts-para.para-active {
+            border-left-color: var(--para-hairline) !important;
+            background-color: var(--para-hover) !important;
+        }
+        .tts-sentence {
+            border-radius: 5px !important;
+            box-shadow: none !important;
+            text-decoration: none !important;
+            border-bottom: none !important;
+            transition: background-color 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+            -webkit-box-decoration-break: clone;
+            box-decoration-break: clone;
+        }
+        .tts-sentence.sentence-active {
+            background-color: var(--sentence-bg) !important;
+            box-shadow: none !important;
+            border-bottom: none !important;
+            text-decoration: none !important;
+        }
+        .tts-word {
+            border-radius: 4px !important;
+            font-weight: inherit !important;
+            padding: 0 !important;
+            transition: background-color 140ms ease-out,
+                        color 140ms ease-out,
+                        box-shadow 140ms ease-out !important;
+        }
+        .tts-word.word-active {
+            background-color: var(--word-bg) !important;
+            color: var(--word-text) !important;
+            font-weight: inherit !important; /* Zero layout reflow / zero horizontal jerk! */
+            box-shadow: 0 0 0 1.5px var(--word-bg) !important;
+        }
+
+    
+        /* Enough bottom breathing room so even the last lines glide smoothly to 30% from top */
+        #answerPage .book-sheet {
+            padding-bottom: 62vh !important;
+        }
+        body.reading-fullscreen #answerPage .book-sheet {
+            padding-bottom: 65vh !important;
+        }
+
     </style>
 </head>
 <body class="on-cover">
@@ -4293,31 +4365,129 @@
             });
         }
 
-        // ================= हाईलाइटिंग, ऑटो स्क्रॉल और प्रोग्रेस =================
+        // ================= हाईलाइटिंग, सिल्की 30%-लॉक ऑटो स्क्रॉल और प्रोग्रेस =================
+        let _lastParaEl = null;
+        let _lastSentEl = null;
+        let _lastWordEl = null;
+        let _lastScrolledLineKey = '';
+        let _scrollRafId = null;
+
+        function getActiveScrollContainer() {
+            if (document.body.classList.contains('reading-fullscreen')) {
+                return document.getElementById('answerPage');
+            }
+            return null; // window scroll
+        }
+
+        function cancelSmoothScroll() {
+            if (_scrollRafId !== null) {
+                cancelAnimationFrame(_scrollRafId);
+                _scrollRafId = null;
+            }
+        }
+        window.addEventListener('touchstart', cancelSmoothScroll, { passive: true });
+        window.addEventListener('wheel', cancelSmoothScroll, { passive: true });
+
+        function smoothScrollToY(targetY, duration = 640) {
+            cancelSmoothScroll();
+            const container = getActiveScrollContainer();
+            const maxScroll = container
+                ? Math.max(0, container.scrollHeight - container.clientHeight)
+                : Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+            const clampedTarget = Math.max(0, Math.min(targetY, maxScroll));
+            const startY = container
+                ? container.scrollTop
+                : (window.pageYOffset || document.documentElement.scrollTop || 0);
+            const distance = clampedTarget - startY;
+            if (Math.abs(distance) < 4) return;
+
+            const startTime = performance.now();
+            function easeOutCubic(t) {
+                return 1 - Math.pow(1 - t, 3);
+            }
+            function step(now) {
+                const elapsed = now - startTime;
+                const progress = Math.min(1, elapsed / duration);
+                const nextY = startY + distance * easeOutCubic(progress);
+                if (container) {
+                    container.scrollTop = nextY;
+                } else {
+                    window.scrollTo(0, nextY);
+                }
+                if (progress < 1) {
+                    _scrollRafId = requestAnimationFrame(step);
+                } else {
+                    _scrollRafId = null;
+                }
+            }
+            _scrollRafId = requestAnimationFrame(step);
+        }
+
+        // Keeps the currently spoken line smoothly parked at EXACTLY 30% from the top (above center)
+        function scrollTargetTo30Percent(targetEl, force = false) {
+            if (!targetEl) return;
+            const container = getActiveScrollContainer();
+            const viewH = container
+                ? container.clientHeight
+                : (window.innerHeight || document.documentElement.clientHeight);
+            const rect = targetEl.getBoundingClientRect();
+            const containerTop = container ? container.getBoundingClientRect().top : 0;
+            const currentScreenY = rect.top - containerTop;
+            const desiredY30 = viewH * 0.30; // Exact 30% from top (above center)
+
+            const drift = currentScreenY - desiredY30;
+            if (force || Math.abs(drift) > 18) {
+                const currentScroll = container
+                    ? container.scrollTop
+                    : (window.pageYOffset || document.documentElement.scrollTop || 0);
+                smoothScrollToY(currentScroll + drift, 620);
+            }
+        }
+
         function clearHighlights() {
+            cancelSmoothScroll();
+            if (_lastParaEl) { _lastParaEl.classList.remove('para-active'); _lastParaEl = null; }
+            if (_lastSentEl) { _lastSentEl.classList.remove('sentence-active'); _lastSentEl = null; }
+            if (_lastWordEl) { _lastWordEl.classList.remove('word-active'); _lastWordEl = null; }
+            _lastScrolledLineKey = '';
             document.querySelectorAll('.para-active').forEach(el => el.classList.remove('para-active'));
             document.querySelectorAll('.sentence-active').forEach(el => el.classList.remove('sentence-active'));
             document.querySelectorAll('.word-active').forEach(el => el.classList.remove('word-active'));
         }
 
         function applyHighlight(pIdx, sIdx, wIdx) {
-            clearHighlights();
             const bodyEl = document.getElementById('displayAnswer');
+            if (!bodyEl) return;
+
             const pEl = bodyEl.querySelector(`.tts-para[data-para="${pIdx}"]`);
             const sEl = bodyEl.querySelector(`.tts-sentence[data-para="${pIdx}"][data-sent="${sIdx}"]`);
             const wEl = bodyEl.querySelector(`.tts-word[data-para="${pIdx}"][data-sent="${sIdx}"][data-word="${wIdx}"]`);
 
-            if (pEl) pEl.classList.add('para-active');
-            if (sEl) sEl.classList.add('sentence-active');
-            if (wEl) wEl.classList.add('word-active');
+            // Update only elements that actually changed (zero flicker!)
+            if (pEl !== _lastParaEl) {
+                if (_lastParaEl) _lastParaEl.classList.remove('para-active');
+                if (pEl) pEl.classList.add('para-active');
+                _lastParaEl = pEl;
+            }
+            if (sEl !== _lastSentEl) {
+                if (_lastSentEl) _lastSentEl.classList.remove('sentence-active');
+                if (sEl) sEl.classList.add('sentence-active');
+                _lastSentEl = sEl;
+            }
+            if (wEl !== _lastWordEl) {
+                if (_lastWordEl) _lastWordEl.classList.remove('word-active');
+                if (wEl) wEl.classList.add('word-active');
+                _lastWordEl = wEl;
+            }
 
-            if (autoScroll && sEl) {
-                const rect = sEl.getBoundingClientRect();
-                const viewH = window.innerHeight || document.documentElement.clientHeight;
-                const elCenter = rect.top + (rect.height / 2);
-                const targetCenter = viewH / 2;
-                if (Math.abs(elCenter - targetCenter) > 48) {
-                    sEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            // Smoothly glide to exact 30% line on every new sentence OR wrapped visual line!
+            const focusEl = wEl || sEl;
+            if (autoScroll && focusEl) {
+                const lineBucket = Math.round(focusEl.offsetTop / 16);
+                const lineKey = `${pIdx}:${sIdx}:${lineBucket}`;
+                if (lineKey !== _lastScrolledLineKey) {
+                    _lastScrolledLineKey = lineKey;
+                    scrollTargetTo30Percent(focusEl, false);
                 }
             }
 
