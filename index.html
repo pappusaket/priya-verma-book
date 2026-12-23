@@ -3870,11 +3870,18 @@
         }
 
         function scheduleAutoFullscreen(resetExisting = false) {
-            // Auto-fullscreen disabled so audio controls & navigation never disappear unexpectedly.
-            // Use the manual "Full Screen" option inside Settings whenever desired.
             if (resetExisting) {
                 clearFullscreenTimer();
             }
+            if (fullscreenTimer) return;
+            if (!isPlaying || isPaused) return;
+            fullscreenTimer = setTimeout(() => {
+                fullscreenTimer = null;
+                if (isPlaying && !isPaused && document.getElementById('answerPage')?.classList.contains('active')) {
+                    closeReaderMenu();
+                    document.body.classList.add('reading-fullscreen');
+                }
+            }, 10000);
         }
 
         function resetFullscreenInactivityTimer() {
@@ -4387,6 +4394,7 @@
             isPaused = false;
             // Direct user gesture -> speak synchronously without setTimeout on mobile
             speakCurrentSentence(true);
+            scheduleAutoFullscreen(true);
         }
 
         function togglePauseTTS() {
@@ -4397,6 +4405,7 @@
                 const savedW = activeWordIdx;
                 cancelSpeechOnly();
                 clearFullscreenTimer();
+                document.body.classList.remove('reading-fullscreen');
                 activeParaIdx = savedP;
                 activeSentIdx = savedS;
                 activeWordIdx = savedW;
@@ -4407,12 +4416,14 @@
             } else {
                 isPaused = false;
                 speakCurrentSentence(true);
+                scheduleAutoFullscreen(true);
             }
             updatePlayerButtons();
         }
 
         function stopTTS() {
             clearFullscreenTimer();
+            document.body.classList.remove('reading-fullscreen');
             cancelSpeechOnly();
             isPlaying = false;
             isPaused = false;
@@ -4427,6 +4438,8 @@
 
         function speakCurrentSentence(fromUserGesture = false, skipExplicitVoice = false) {
             if (!paragraphsData[activeParaIdx] || !paragraphsData[activeParaIdx].sentences[activeSentIdx]) {
+                clearFullscreenTimer();
+                document.body.classList.remove('reading-fullscreen');
                 isPlaying = false;
                 isPaused = false;
                 updateProgressUI(totalWords);
